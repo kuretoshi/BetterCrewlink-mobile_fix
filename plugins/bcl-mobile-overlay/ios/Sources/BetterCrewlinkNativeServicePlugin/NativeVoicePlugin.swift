@@ -108,7 +108,12 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func chooseInput(_ deviceId: String) throws {
         let audio = RTCAudioSession.sharedInstance()
-        if deviceId == "default" || deviceId.isEmpty { try audio.setPreferredInput(nil); return }
+        if deviceId == "default" || deviceId.isEmpty {
+            // WebRTC's wrapper marks this argument nonnull. AVAudioSession accepts
+            // nil to restore system routing; callers already hold the RTC lock.
+            try audio.session.setPreferredInput(nil)
+            return
+        }
         guard let port = audio.session.availableInputs?.first(where: { $0.uid == deviceId }) else {
             throw NSError(domain: "NativeVoice", code: 1, userInfo: [NSLocalizedDescriptionKey: "選択したマイクが見つかりません。"])
         }
