@@ -1,5 +1,4 @@
 import UIKit
-import AVFAudio
 import Capacitor
 
 @UIApplicationMain
@@ -8,16 +7,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Configure the voice route. WebKit owns microphone activation.
-        // This alone does not guarantee WKWebView capture in the background.
-        do {
-            try AVAudioSession.sharedInstance().setCategory(
-                .playAndRecord, mode: .voiceChat,
-                options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers]
-            )
-        } catch {
-            NSLog("Voice audio session configuration failed: %@", error.localizedDescription)
-        }
+        // NativeVoice owns activation and deactivation for the duration of each call.
         return true
     }
 

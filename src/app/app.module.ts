@@ -19,7 +19,6 @@ import { GlobalFooterComponent } from './compontents/global-footer/global-footer
 import { GlobalHeaderComponent } from './compontents/global-header/global-header.component';
 import { AvatarComponent } from './compontents/avatar/avatar.component';
 import { AndroidPermissions } from '@awesome-cordova-plugins/android-permissions/ngx';
-import { BackgroundMode } from '@awesome-cordova-plugins/background-mode/ngx';
 @NgModule({
 	declarations: [
 		InquiryComponent,
@@ -42,7 +41,6 @@ import { BackgroundMode } from '@awesome-cordova-plugins/background-mode/ngx';
 		FormsModule,
 	],
 	providers: [
-		BackgroundMode,
 		AndroidPermissions,
 		{ provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
 		Platform,

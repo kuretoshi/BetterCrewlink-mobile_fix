@@ -14,6 +14,7 @@ import { getVoiceEffectTuning } from '../../common/VoiceEffectTuning';
 })
 export class AudioSettingsComponent implements OnInit, OnDestroy {
 	private onChangeListener = () => this.changeDetectorRef.detectChanges();
+	private onBeforeConnect = () => this.stopVoiceEffectTest();
 	isVoiceEffectTestRunning = false;
 	voiceEffectTestEnabled = true;
 	voiceEffectTestVolume = 70;
@@ -41,7 +42,13 @@ export class AudioSettingsComponent implements OnInit, OnDestroy {
 		this.settings.save();
 	}
 
-	/** Audio-processing settings can take effect live on an already-open mic chain. */
+	/** Capture and processing toggles change the input graph and need a fresh track. */
+	onInputProcessingChange(): void {
+		this.onSettingsChange();
+		void this.gameHelper.changeMicrophone();
+	}
+
+	/** Gain and sensitivity values can change without rebuilding the input graph. */
 	onAudioSettingChange() {
 		this.onSettingsChange();
 		this.gameHelper.cManager.audioController.updateMicrophoneSettings(this.settings.get());
@@ -60,15 +67,21 @@ export class AudioSettingsComponent implements OnInit, OnDestroy {
 
 	async toggleVoiceEffectTest() {
 		if (this.isVoiceEffectTestRunning) return this.stopVoiceEffectTest();
+		if (this.gameHelper.IsIOS && (this.gameHelper.cManager.connectionState === 1 ||
+			this.gameHelper.cManager.audioController.hasInput)) {
+			this.voiceEffectTestError = 'iOSでは通話を切断してからマイクテストを開始してください。';
+			return;
+		}
 		this.stopVoiceEffectTest();
 		const generation = this.testGeneration;
 		this.voiceEffectTestError = '';
 		try {
 			const settings = this.getSettings();
+			const deviceId = settings.selectedMicrophone?.deviceId;
 			const stream = await navigator.mediaDevices.getUserMedia({
 				video: false,
 				audio: {
-					deviceId: settings.selectedMicrophone?.deviceId || 'default',
+					deviceId: deviceId && deviceId.toLowerCase() !== 'default' ? { exact: deviceId } : undefined,
 					autoGainControl: false,
 					echoCancellation: true,
 					noiseSuppression: true,
@@ -138,15 +151,17 @@ export class AudioSettingsComponent implements OnInit, OnDestroy {
 
 	compareFn(e1: IDeviceInfo | undefined, e2: IDeviceInfo | undefined): boolean {
 		if (!e1 || !e2) return e1 === e2;
-		return e1.id === e2.id;
+		return e1.deviceId === e2.deviceId;
 	}
 
 	ngOnInit() {
 		this.gameHelper.events.on('onChange', this.onChangeListener);
+		this.gameHelper.events.on('beforeConnect', this.onBeforeConnect);
 	}
 
 	ngOnDestroy() {
 		this.gameHelper.events.off('onChange', this.onChangeListener);
+		this.gameHelper.events.off('beforeConnect', this.onBeforeConnect);
 		this.stopVoiceEffectTest();
 	}
 }

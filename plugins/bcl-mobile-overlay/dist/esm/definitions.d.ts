@@ -1,4 +1,5 @@
 export interface BetterCrewlinkNativeServicePlugin {
+    startBackground(): Promise<void>;
     disconnect(): Promise<{
         value: string;
     }>;

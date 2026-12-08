@@ -7,7 +7,6 @@ import { ConnectingStage, ConnectionController, ConnectionState } from './Connec
 import { AmongUsState } from '../common/AmongUsState';
 import { VoiceController } from './voice-controller.service';
 import { EventEmitter as EventEmitterO } from 'events';
-import { BackgroundMode } from '@awesome-cordova-plugins/background-mode/ngx';
 import { SettingsService } from './settings.service';
 import { BetterCrewlinkNativeService } from 'bcl-mobile-overlay';
 
@@ -56,15 +55,12 @@ export function connectionStageLabel(
 }
 
 export function selectMicrophone(devices: IDeviceInfo[], stored: IDeviceInfo | undefined): IDeviceInfo {
-	return (
-		devices.find((device) => device.id === stored?.id) ??
-		devices[0] ?? {
-			id: 0,
-			label: 'default',
-			deviceId: 'default',
-			kind: 'audioinput',
-		}
-	);
+	return devices.find((device) => device.deviceId === stored?.deviceId) ?? devices[0] ?? {
+		id: 0,
+		label: 'default',
+		deviceId: 'default',
+		kind: 'audioinput',
+	};
 }
 
 @Injectable({
@@ -78,6 +74,10 @@ export class GameHelperService {
 	microphones: IDeviceInfo[] = [];
 	speakers: IDeviceInfo[] = [];
 	IsMobile = false;
+	readonly IsIOS = Capacitor.getPlatform() === 'ios';
+	private connectionAttempt = 0;
+	private nativeLifecycle: Promise<void> = Promise.resolve();
+	private background = BetterCrewlinkNativeService;
 	error: string;
 	overlayPermissionMissing = false;
 	events: EventEmitterO = new EventEmitterO();
@@ -92,22 +92,15 @@ export class GameHelperService {
 		public platform: Platform,
 		public cManager: ConnectionController,
 		public voiceController: VoiceController,
-		private backgroundMode: BackgroundMode,
 		private settings: SettingsService
 	) {
-		this.IsMobile = true;//this.platform.is('cordova') || this.platform.is('android') || this.platform.is('mobile');
-		if (Capacitor.getPlatform() === 'android') {
-			this.backgroundMode.on('activate').subscribe(() => {
-				if (this.cManager.connectionState !== ConnectionState.disconnected) {
-					this.backgroundMode.disableWebViewOptimizations();
-				}
-			});
-		}
+		this.IsMobile = Capacitor.getPlatform() === 'android';
 		this.load();
 	}
 
 	reconnect() {
 		if (this.playerBanStatus !== 'clear') return;
+		if (!this.cManager.audioController.hasInput) { void this.connect(); return; }
 		this.cManager.disconnect(false);
 		this.cManager.connect(
 			this.settings.getVoiceServer(),
@@ -121,54 +114,68 @@ export class GameHelperService {
 		}, 1500);
 	}
 
-	connect() {
-		if (this.playerBanStatus !== 'clear') return;
-		this.disconnect(false);
-		this.error = undefined;
+	/** Apply a microphone selection during a call without dropping the voice peers. */
+	async changeMicrophone(): Promise<void> {
+		const deviceId = this.settings.get().selectedMicrophone?.deviceId ?? 'default';
+		this.cManager.deviceID = deviceId;
+		if (this.cManager.connectionState === ConnectionState.disconnected && !this.cManager.audioController.hasInput)
+			return;
+		const track = await this.cManager.audioController.restartInput(deviceId);
+		if (track) this.cManager.replaceOutboundTrack(track);
+	}
 
-		this.requestPermissions().then(async (haspermissions) => {
+	private nativeOperation(work: () => Promise<unknown>): Promise<void> {
+		const operation = this.nativeLifecycle.then(async () => { await work(); });
+		this.nativeLifecycle = operation.catch((error: unknown) => console.warn('Native voice lifecycle failed', error));
+		return operation;
+	}
+
+	async connect(): Promise<void> {
+		if (this.playerBanStatus !== 'clear') return;
+		this.events.emit('beforeConnect');
+		this.disconnect();
+		const attempt = this.connectionAttempt;
+		this.error = undefined;
+		this.cManager.connectionState = ConnectionState.connecting;
+		this.cManager.connectingStage = ConnectingStage.startingMicrophone;
+		this.updateViews();
+		try {
+			const haspermissions = await this.requestPermissions();
+			if (attempt !== this.connectionAttempt) return;
 			if (!haspermissions) {
-				console.error('permissions failed');
 				this.cManager.connectionState = ConnectionState.error;
 				this.error = 'マイクの使用が許可されていません。';
+				this.updateViews();
 				return;
 			}
-			// Android 14+ requires the mic to be actively capturing before a
-			// "microphone" type foreground service can be started, otherwise
-			// backgroundMode.enable() crashes with a SecurityException.
-			this.cManager.deviceID = this.settings.get().selectedMicrophone.deviceId;
+			// Start while visible and after RECORD_AUDIO is granted, before switching to the game.
+			if (this.IsMobile) await this.nativeOperation(() => this.background.startBackground());
+			if (attempt !== this.connectionAttempt) return;
+			this.cManager.deviceID = this.settings.get().selectedMicrophone?.deviceId ?? 'default';
 			await this.cManager.audioController.startAudio();
-			// cordova-plugin-background-mode's default notification icon is a
-			// drawable/mipmap literally named "icon", which this app never had.
-			// startForeground() then posts a notification with resource id 0 -
-			// ActivityManager logs "Attempted to start a foreground service ...
-			// with a broken notification (no icon...)" and does not grant the
-			// service real foreground protection, so the OS (especially
-			// battery-aggressive OEM skins) freezes the process - and the mic -
-			// shortly after the user switches to another app.
-			this.backgroundMode.setDefaults({ icon: 'ic_launcher' });
-			this.backgroundMode.enable();
+			if (attempt !== this.connectionAttempt) return;
 			this.cManager.connect(
 				this.settings.getVoiceServer(),
 				this.settings.get().gamecode.toUpperCase(),
 				this.settings.get().username,
-				this.settings.get().selectedMicrophone.deviceId,
+				this.settings.get().selectedMicrophone?.deviceId ?? 'default',
 				this.settings.get().natFix
 			);
-			this.showNotification();
-		});
-		setTimeout(() => {
+			void this.showNotification().catch(console.warn);
+		} catch (error: unknown) {
+			if (attempt !== this.connectionAttempt) return;
+			this.disconnect();
+			this.cManager.connectionState = ConnectionState.error;
+			this.error = error instanceof Error ? error.message : '音声の初期化に失敗しました。';
 			this.updateViews();
-		}, 1500);
+		}
+		this.updateViews();
 	}
 
 	disconnect(disableBackgroundMode = true) {
-		if (disableBackgroundMode) {
-			this.backgroundMode.disable();
-			if (this.IsMobile) {
-				BetterCrewlinkNativeService.disconnect();
-			}
-		}
+		this.connectionAttempt++;
+		if (disableBackgroundMode && this.IsMobile)
+			void this.nativeOperation(() => this.background.disconnect()).catch(console.warn);
 		this.cManager.disconnect(true);
 		this.voiceController.reset();
 	}
@@ -207,31 +214,18 @@ export class GameHelperService {
 		this.overlayPermissionMissing = false;
 	}
 
-	private async requestBluetoothPermissions(): Promise<boolean> {
-		if (!this.platform.is('cordova') && !this.platform.is('android')) return true;
-		const PERMISSIONS_NEEDED = [
-			'android.permission.BLUETOOTH',
-			// this.androidPermissions.PERMISSION.RECORD_AUDIO,
-			// this.androidPermissions.PERMISSION.INTERNET,
-		];
-
-		try {
-			await this.androidPermissions.requestPermissions(PERMISSIONS_NEEDED);
-			for (const permission of PERMISSIONS_NEEDED) {
-				const permissionResponse = await this.androidPermissions.checkPermission(permission);
-				if (!permissionResponse.hasPermission) {
-					return false;
-				}
-			}
-		} catch {
-			//	this.error = 'Bluetooth audio permission denied';
-			return false;
-		}
-		return true;
-	}
-
 	async requestPermissions(): Promise<boolean> {
-		if (!(await this.requestBluetoothPermissions())) return true;
+		if (this.IsMobile) {
+			try {
+				await this.androidPermissions.requestPermissions(['android.permission.RECORD_AUDIO']);
+				const permission = await this.androidPermissions.checkPermission('android.permission.RECORD_AUDIO');
+				if (!permission.hasPermission) return false;
+			} catch {
+				return false;
+			}
+			// Notification denial must not prevent a microphone foreground service.
+			try { await this.androidPermissions.requestPermissions(['android.permission.POST_NOTIFICATIONS']); } catch { /* optional */ }
+		}
 
 		try {
 			await this.cManager.audioController.requestPermissions();

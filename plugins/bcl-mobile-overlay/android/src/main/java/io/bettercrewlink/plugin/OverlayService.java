@@ -112,17 +112,11 @@ public class OverlayService extends Service {
     }
 
     public void pressOverlayButton(OVERLAY_BUTTON button) {
-        if (BetterCrewlinkNativeServicePlugin.bridgeP == null) {
-            return;
-        }
-        BetterCrewlinkNativeServicePlugin.bridgeP.triggerWindowJSEvent("press_overlay", "{ 'action': '" + button + "' }");
+        BetterCrewlinkNativeServicePlugin.dispatchWindowEvent("press_overlay", button.toString());
     }
 
     private void notifyOverlayPermissionMissing() {
-        if (BetterCrewlinkNativeServicePlugin.bridgeP == null) {
-            return;
-        }
-        BetterCrewlinkNativeServicePlugin.bridgeP.triggerWindowJSEvent("overlay_permission_missing", "{}");
+        BetterCrewlinkNativeServicePlugin.dispatchWindowEvent("overlay_permission_missing", "");
     }
 
 
@@ -266,6 +260,10 @@ public class OverlayService extends Service {
     public void onDestroy() {
         super.onDestroy();
         if (iconsContainerView != null) windowManager.removeView(iconsContainerView);
+        imageViews.clear();
+        audioImageView = null;
+        micImageView = null;
+        refreshImageview = null;
     }
 
     private static void runOnUiThread(Runnable action) {

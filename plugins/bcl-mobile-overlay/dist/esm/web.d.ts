@@ -1,6 +1,7 @@
 import { WebPlugin } from '@capacitor/core';
 import type { BetterCrewlinkNativeServicePlugin } from './definitions';
 export declare class BetterCrewlinkNativeServiceWeb extends WebPlugin implements BetterCrewlinkNativeServicePlugin {
+    startBackground(): Promise<void>;
     disconnect(): Promise<{
         value: string;
     }>;

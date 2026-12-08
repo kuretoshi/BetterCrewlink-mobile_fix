@@ -4,6 +4,13 @@
 			<ion-list-header lines="full" color="secondary">
 				<ion-label fixed class="fixedLabel">音声設定</ion-label>
 			</ion-list-header>
+			@if (gameHelper.IsIOS) {
+				<ion-item color="secondary"><ion-label class="ion-text-wrap">
+					iOS通話は距離による音量、会議・死亡時の制御、ミュートに対応します。
+					立体音響、ボイスエフェクト、録音再生、手動のマイクゲイン・感度調整は未対応です。
+					エコーキャンセル・ノイズ抑制・自動ゲインの変更は再接続後に反映されます。
+				</ion-label></ion-item>
+			}
 			@if (gameHelper.speakers.length > 0) {
 				<ion-item>
 					<ion-col size="5" class="settingLabelCol">
@@ -60,7 +67,7 @@
 				</ion-col>
 				<ion-col size="5" class="settingInputCol">
 					<ion-checkbox
-						[disabled]="getSettings().autoGainControl"
+						[disabled]="gameHelper.IsIOS || getSettings().autoGainControl"
 						[(ngModel)]="getSettings().microphoneGainEnabled"
 						(ionChange)="onAudioSettingChange()"
 					></ion-checkbox>
@@ -72,7 +79,7 @@
 				</ion-col>
 				<ion-col size="5" class="settingInputCol">
 					<ion-range
-						[disabled]="!getSettings().microphoneGainEnabled || getSettings().autoGainControl"
+						[disabled]="gameHelper.IsIOS || !getSettings().microphoneGainEnabled || getSettings().autoGainControl"
 						[(ngModel)]="getSettings().microphoneGain"
 						(ionChange)="onAudioSettingChange()"
 						min="0"
@@ -86,7 +93,7 @@
 				</ion-col>
 				<ion-col size="5" class="settingInputCol">
 					<ion-checkbox
-						[disabled]="getSettings().autoGainControl"
+						[disabled]="gameHelper.IsIOS || getSettings().autoGainControl"
 						[(ngModel)]="getSettings().micSensitivityEnabled"
 						(ionChange)="onAudioSettingChange()"
 					></ion-checkbox>
@@ -98,7 +105,7 @@
 				</ion-col>
 				<ion-col size="5" class="settingInputCol">
 					<ion-range
-						[disabled]="!getSettings().micSensitivityEnabled || getSettings().autoGainControl"
+						[disabled]="gameHelper.IsIOS || !getSettings().micSensitivityEnabled || getSettings().autoGainControl"
 						[(ngModel)]="getSettings().micSensitivity"
 						(ionChange)="onAudioSettingChange()"
 						min="0"
@@ -154,7 +161,7 @@
 					<ion-label>立体音響</ion-label>
 				</ion-col>
 				<ion-col size="5" class="settingInputCol">
-					<ion-checkbox [(ngModel)]="getSettings().enableSpatialAudio" (ionChange)="onSettingsChange()"></ion-checkbox>
+					<ion-checkbox [disabled]="gameHelper.IsIOS" [(ngModel)]="getSettings().enableSpatialAudio" (ionChange)="onSettingsChange()"></ion-checkbox>
 				</ion-col>
 			</ion-item>
 		</ion-list>

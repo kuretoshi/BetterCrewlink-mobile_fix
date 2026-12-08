@@ -6,7 +6,7 @@ import { AmongUsState, MobileData, numberStringMap, Player } from '../common/Amo
 import { ILobbySettings } from '../common/ISettings';
 import { Client, SocketClientMap } from './smallInterfaces';
 import { DEFAULT_ICE_CONFIG, DEFAULT_ICE_CONFIG_TURN, ClientPeerConfig, defaultLobbySettings } from '../voice/types';
-import PeerConnection, { SignalData } from '../lib/PeerConnection';
+import { NativePeerStream, SignalData, VoicePeer } from '../lib/PeerConnection';
 import { validateClientPeerConfig } from '../lib/validateClientPeerConfig';
 import { Injectable } from '@angular/core';
 import AudioController from './AudioController.service';
@@ -72,7 +72,7 @@ export class ConnectionController implements IConnectionController {
 
 	private readonly voiceRoleSources = new VoiceRoleSources();
 	private clients: SocketClientMap = {};
-	private peers = new Map<string, PeerConnection>();
+	private peers = new Map<string, VoicePeer>();
 	private peerConnectionIds = new Map<string, string>();
 	private peerOffers = new Map<string, string>();
 	private iceDisconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -196,6 +196,7 @@ export class ConnectionController implements IConnectionController {
 		this.voiceRoleSources.clear();
 		this.voiceRole.reset();
 		if (this.connectionState === ConnectionState.disconnected) {
+			if (disconnectAudio) this.audioController.disconnect();
 			return;
 		}
 		this.connectionState = ConnectionState.disconnected;
@@ -247,7 +248,7 @@ export class ConnectionController implements IConnectionController {
 	private canReconnectPeer(socketId: string): boolean {
 		return Boolean(
 			this.connectionState !== ConnectionState.disconnected &&
-			this.audioController.stream &&
+			this.audioController.hasInput &&
 			this.socketIOClient?.connected &&
 			this.socketIOClient.id !== socketId &&
 			this.gamecode &&
@@ -255,7 +256,7 @@ export class ConnectionController implements IConnectionController {
 		);
 	}
 
-	private retryPeer(socketId: string, connection: PeerConnection, reason: string): void {
+	private retryPeer(socketId: string, connection: VoicePeer, reason: string): void {
 		if (this.peers.get(socketId) !== connection) return;
 		this.diagnostics.record('peer-retry', {
 			reason: /^(ICE (failed|closed|stayed disconnected)|connection (timed out|closed))$/.test(reason)
@@ -335,7 +336,7 @@ export class ConnectionController implements IConnectionController {
 		initiator: boolean,
 		client: Client,
 		connectionId: string | undefined = initiator ? crypto.randomUUID() : undefined
-	): PeerConnection {
+	): VoicePeer {
 		this.destroyPeer(socketId);
 		// Retire old refresh sockets, preserving a paired phone across PC reconnects.
 		const clients = { ...this.clients };
@@ -347,7 +348,7 @@ export class ConnectionController implements IConnectionController {
 		this.setClients({ ...clients, [socketId]: client });
 
 		const config = this.natFix ? DEFAULT_ICE_CONFIG_TURN : this.iceConfig;
-		const connection = new PeerConnection({
+		const connection = this.audioController.createPeerConnection({
 			stream: this.audioController.stream,
 			initiator,
 			config,
@@ -399,7 +400,7 @@ export class ConnectionController implements IConnectionController {
 			}
 		});
 
-		connection.on('stream', (stream: MediaStream) => {
+		connection.on('stream', (stream: MediaStream | NativePeerStream) => {
 			if (this.peers.get(socketId) !== connection) return;
 			this.audioController.addPeer(socketId, stream);
 		});
@@ -425,6 +426,10 @@ export class ConnectionController implements IConnectionController {
 		});
 
 		return connection;
+	}
+
+	public replaceOutboundTrack(track: MediaStreamTrack): void {
+		for (const peer of this.peers.values()) peer.replaceAudioTrack(track);
 	}
 
 	private async startAudio() {

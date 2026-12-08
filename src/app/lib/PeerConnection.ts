@@ -5,9 +5,13 @@ export type SignalData = (
 	| { type: 'candidate'; candidate: RTCIceCandidateInit }
 ) & { connectionId?: string };
 
-interface PeerConnectionEvents {
+export interface NativePeerStream {
+	nativePeerId: string;
+}
+
+export interface PeerConnectionEvents {
 	connect: [];
-	stream: [MediaStream];
+	stream: [MediaStream | NativePeerStream];
 	signal: [SignalData];
 	data: [string];
 	close: [];
@@ -15,7 +19,21 @@ interface PeerConnectionEvents {
 	iceStateChange: [RTCIceConnectionState, RTCIceGatheringState];
 }
 
-type Listener<E extends keyof PeerConnectionEvents> = (...args: PeerConnectionEvents[E]) => void;
+export type PeerListener<E extends keyof PeerConnectionEvents> = (...args: PeerConnectionEvents[E]) => void;
+
+export interface VoicePeer {
+	readonly iceConnectionState: RTCIceConnectionState;
+	readonly initiator: boolean;
+	readonly connectionState: RTCPeerConnectionState;
+	readonly writable: boolean;
+	on<E extends keyof PeerConnectionEvents>(event: E, listener: PeerListener<E>): void;
+	signal(data: SignalData): Promise<void>;
+	send(data: string): void;
+	replaceAudioTrack(track: MediaStreamTrack): void;
+	destroy(): void;
+}
+
+type Listener<E extends keyof PeerConnectionEvents> = PeerListener<E>;
 
 export interface PeerConnectionOptions {
 	initiator: boolean;

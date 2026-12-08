@@ -43,6 +43,14 @@
 			@case (2) {
 				<ng-container id="connectedPg">
 					<div class="connectedView">
+						@if (gameHelper.IsMobile || gameHelper.IsIOS) {
+							<div class="statusNotice" role="status">
+								<p>Among Usに切り替えてください。通話中はこのアプリを終了させずに残してください。</p>
+								@if (gameHelper.IsIOS) {
+									<p>iOSのバックグラウンド通話は試験中です。立体音響・ボイスエフェクト・録音再生には未対応です。</p>
+								}
+							</div>
+						}
 						@if (hasTanukiAddon()) {
 							<div class="statusNotice" role="status">
 								<p>NoS役職のマイク連携（ホスト中継・ベータ）</p>

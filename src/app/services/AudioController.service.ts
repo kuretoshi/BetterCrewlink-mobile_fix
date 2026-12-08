@@ -26,6 +26,9 @@ import { prepareSourceFilter, disconnectProcessingEffect } from '../voice/source
 
 import { createBibiriEcho, updateBibiriEcho, stopBibiriEcho, disconnectBibiriEcho } from '../voice/bibiriEcho';
 
+import PeerConnection, { NativePeerStream, PeerConnectionOptions, VoicePeer } from '../lib/PeerConnection';
+import { NativeVoice, NativeVoiceSession, nativeDistanceGain } from '../lib/nativeVoice';
+
 const REVERB_URL = 'assets/sounds/reverb.ogx';
 
 export default class AudioController {
@@ -57,6 +60,7 @@ export default class AudioController {
 	private useContextSink = false;
 	private convolverBuffer: AudioBuffer | null = null;
 	private sourceFilterReady = false;
+	private inputToken = 0;
 	private peers = new Map<string, PeerAudioNodes>();
 	// Input chain (desktop's createInputChain): raw mic stream -> optional microphoneGain ->
 	// optional processed MediaStreamDestination. `stream` above is the last stage's output.
@@ -74,13 +78,57 @@ export default class AudioController {
 	private maxDistance = 2;
 	private audioListener?: ReturnType<typeof VAD>;
 	private audioElementsContainer = document.getElementById('AudioElements');
+	private nativeSession?: NativeVoiceSession;
+	private nativePeers = new Map<string, { nativePeerId: string; gain: number; attenuation: number }>();
+
+	get hasInput(): boolean { return !!this.stream || this.nativeSession?.running === true; }
+	get usesNativeVoice(): boolean { return NativeVoiceSession.supported(); }
+
+	createPeerConnection(options: PeerConnectionOptions): VoicePeer {
+		if (this.nativeSession?.running) return this.nativeSession.createPeer(options.initiator, options.config);
+		if (this.usesNativeVoice) throw new Error('iOSの音声が開始されていません。再接続してください。');
+		return new PeerConnection(options);
+	}
+
+	private updateNativeAudio(): void {
+		this.nativeSession?.updateAudio(
+			!this.jammed &&
+				(this.radioTransmitting || (!this.microphoneMuted && !this.audioMuted)),
+			Array.from(this.nativePeers.values(), (peer) => ({
+				peerId: peer.nativePeerId, gain: this.audioMuted ? 0 : peer.gain * peer.attenuation,
+			})),
+			Math.max(0, 3000 - (Date.now() - (this.connectionController.lastPing ?? 0)))
+		);
+	}
 
 	async startAudio() {
-		if (this.stream) {
+		if (this.hasInput) {
 			this.connectionController.updateConnectingStage(ConnectingStage.startingMicrophone);
 			return;
 		}
 
+		const token = ++this.inputToken;
+		if (this.usesNativeVoice) {
+			const session = new NativeVoiceSession((rms, active) => {
+				const enabled = active && !this.microphoneMuted && !this.audioMuted && !this.jammed;
+				this.events.emit('voiceRoleSample', voiceRoleLevel(rms, this.settingsService.get().nosRoleMicrophoneSensitivity), enabled);
+				const talking = enabled && rms > 0.02;
+				if (talking !== this.localTalking) {
+					this.localTalking = talking;
+					this.events.emit('local_talk', talking);
+					this.connectionController.socketIOClient?.emit('VAD', talking);
+				}
+			}, (interrupted) => {
+				if (interrupted) { this.localTalking = false; this.events.emit('local_talk', false); }
+				else this.updateNativeAudio();
+			});
+			this.nativeSession = session;
+			await session.start(this.connectionController.deviceID ?? 'default', this.settingsService.get());
+			if (token !== this.inputToken) { session.stop(); return; }
+			this.updateNativeAudio();
+			this.connectionController.updateConnectingStage(ConnectingStage.startingMicrophone);
+			return;
+		}
 		this.ensureOutputBus();
 		try {
 			await prepareSourceFilter(this.context);
@@ -88,19 +136,53 @@ export default class AudioController {
 		} catch (error) {
 			console.warn('NoS source-filter audio is unavailable', error);
 		}
+		if (token !== this.inputToken) return;
+		await this.createInputChain(token, this.connectionController.deviceID);
+		if (token === this.inputToken && this.stream)
+			this.connectionController.updateConnectingStage(ConnectingStage.startingMicrophone);
+	}
 
+	/** Replaces the live capture chain; only the latest microphone request may win. */
+	async restartInput(deviceId: string): Promise<MediaStreamTrack | undefined> {
+		if (this.nativeSession?.running) {
+			await this.nativeSession.selectInput(deviceId);
+			return undefined;
+		}
+		if (!this.context) return undefined;
+		const token = ++this.inputToken;
+		this.stopTanukiAddon();
+		this.teardownInputChain();
+		try {
+			await this.createInputChain(token, deviceId);
+		} catch (error) {
+			console.warn('Failed to switch microphone', error);
+			return undefined;
+		}
+		if (token !== this.inputToken) return undefined;
+		return this.stream?.getAudioTracks()[0];
+	}
+
+	private async createInputChain(token: number, deviceId: string): Promise<void> {
+		const context = this.context;
+		if (!context || token !== this.inputToken) return;
 		const settings = this.settingsService.get();
-		const audio: MediaTrackConstraintSet = {
-			deviceId: this.connectionController.deviceID,
-			autoGainControl: settings.autoGainControl,
-			echoCancellation: settings.echoCancellation,
-			noiseSuppression: settings.noiseSuppression,
-		};
-		const inputStream = await navigator.mediaDevices.getUserMedia({ video: false, audio });
+		let inputStream: MediaStream;
+		try {
+			inputStream = await navigator.mediaDevices.getUserMedia({
+				video: false,
+				audio: microphoneConstraints(deviceId, settings),
+			});
+		} catch (error) {
+			if (token === this.inputToken) throw error;
+			return;
+		}
+		if (token !== this.inputToken) {
+			inputStream.getTracks().forEach((track) => track.stop());
+			return;
+		}
 		this.inputStream = inputStream;
 		this.stream = inputStream;
 
-		const context = this.context;
 		const inputSource = context.createMediaStreamSource(inputStream);
 		this.inputSource = inputSource;
 		this.syncTanukiAddon(this.connectionController.currentGameState);
@@ -124,7 +206,7 @@ export default class AudioController {
 				if (this.microphoneGain) {
 					const current = this.settingsService.get();
 					if (current.micSensitivityEnabled && !current.autoGainControl) {
-						this.microphoneGain.gain.value = current.microphoneGainEnabled ? current.microphoneGain / 100 : 1;
+						openMicrophoneGate(this.microphoneGain, current.microphoneGainEnabled ? current.microphoneGain / 100 : 1);
 					}
 				}
 				this.localTalking = true;
@@ -135,7 +217,7 @@ export default class AudioController {
 				if (this.microphoneGain) {
 					const current = this.settingsService.get();
 					if (current.micSensitivityEnabled && !current.autoGainControl) {
-						this.microphoneGain.gain.value = 0;
+						closeMicrophoneGate(this.microphoneGain);
 					}
 				}
 				this.localTalking = false;
@@ -151,7 +233,6 @@ export default class AudioController {
 		this.audioListener = audioListener;
 
 		this.applyTrackEnabled();
-		this.connectionController.updateConnectingStage(ConnectingStage.startingMicrophone);
 	}
 
 	/** Applies live changes to mic gain/sensitivity without tearing the input chain down. */
@@ -200,6 +281,7 @@ export default class AudioController {
 	}
 
 	private applyTrackEnabled(): void {
+		this.updateNativeAudio();
 		const track = this.stream?.getAudioTracks()[0];
 		if (!track) return;
 		track.enabled = !this.jammed && (this.radioTransmitting || (!this.microphoneMuted && !this.audioMuted));
@@ -279,10 +361,15 @@ export default class AudioController {
 	}
 
 	hasPeer(peerId: string): boolean {
-		return this.peers.has(peerId);
+		return this.peers.has(peerId) || this.nativePeers.has(peerId);
 	}
 
-	addPeer(peerId: string, stream: MediaStream): void {
+	addPeer(peerId: string, stream: MediaStream | NativePeerStream): void {
+		if ('nativePeerId' in stream) {
+			this.nativePeers.set(peerId, { nativePeerId: stream.nativePeerId, gain: 0, attenuation: 1 });
+			this.updateNativeAudio();
+			return;
+		}
 		if (this.peers.get(peerId)?.stream === stream) return;
 		this.removePeer(peerId);
 
@@ -341,6 +428,7 @@ export default class AudioController {
 	}
 
 	removePeer(peerId: string): void {
+		if (this.nativePeers.delete(peerId)) this.updateNativeAudio();
 		this.parrots?.removeInput(peerId);
 		this.interviewer?.removeInput(peerId);
 		this.interviewMuted.delete(peerId);
@@ -376,6 +464,8 @@ export default class AudioController {
 	}
 
 	silenceAllPeers(clearRecordings = false): void {
+		for (const peer of this.nativePeers.values()) peer.gain = 0;
+		this.updateNativeAudio();
 		if (clearRecordings) this.parrots?.clear();
 		else this.parrots?.silence();
 		if (clearRecordings) this.interviewer?.clear();
@@ -388,6 +478,9 @@ export default class AudioController {
 	}
 
 	silencePeersExcept(peerIds: string[]): void {
+		for (const [id, peer] of this.nativePeers) if (!peerIds.includes(id)) peer.gain = 0;
+		// A complete audio frame is also the native watchdog's game-state heartbeat.
+		this.updateNativeAudio();
 		for (const [peerId, peer] of this.peers) {
 			if (!peerIds.includes(peerId)) {
 				peer.dyingVoiceRecording?.cancel();
@@ -463,6 +556,8 @@ export default class AudioController {
 	}
 
 	setPeerGain(peerId: string, gain: number): void {
+		const nativePeer = this.nativePeers.get(peerId);
+		if (nativePeer) { nativePeer.gain = gain; this.updateNativeAudio(); }
 		const peer = this.peers.get(peerId);
 		if (!peer) return;
 		const headGain = peer.rokuroVoice?.setGain(gain) ?? gain;
@@ -490,6 +585,17 @@ export default class AudioController {
 		nosJackalRadioHearable?: boolean,
 		nosImpostorRadioHearable?: boolean
 	): number | null {
+		const nativePeer = this.nativePeers.get(peerId);
+		if (nativePeer) {
+			if (this.audioMuted || limitSpeechMuted(state, other.id)) return 0;
+			const result = calculateVoiceAudio({
+				state, settings: { ...settings, enableSpatialAudio: true }, activeLobbySettings, me, other, maxDistance: this.maxDistance,
+				impostorRadioClientId, impostorRadioClientIds, nosJackalRadioHearable, nosImpostorRadioHearable,
+			});
+			applyVoiceJamming(state, other.id, result);
+			nativePeer.attenuation = nativeDistanceGain(result.panPosition, result.panMaxDistance ?? this.maxDistance);
+			return result.gain;
+		}
 		this.parrotCommsBlocked = activeLobbySettings.commsSabotage && state.comsSabotaged && !me.isImpostor;
 		if (this.parrotCommsBlocked) this.parrots?.silence();
 		const peer = this.peers.get(peerId);
@@ -746,7 +852,15 @@ export default class AudioController {
 	}
 
 	disconnect() {
+		this.inputToken++;
+		this.nativeSession?.stop();
+		this.nativeSession = undefined;
+		this.nativePeers.clear();
 		this.stopTanukiAddon();
+		this.teardownInputChain();
+	}
+
+	private teardownInputChain(): void {
 		this.interviewer?.disconnect();
 		this.interviewer = undefined;
 		if (this.voiceRoleTimer) clearInterval(this.voiceRoleTimer);
@@ -774,12 +888,13 @@ export default class AudioController {
 			this.inputStream = undefined;
 		}
 		this.stream = undefined;
-		for (const peerId of Array.from(this.peers.keys())) {
-			this.removePeer(peerId);
-		}
 	}
 
 	async requestPermissions() {
+		if (this.usesNativeVoice) {
+			if (!(await NativeVoice.requestPermission()).granted) throw new Error('マイクの使用が許可されていません。');
+			return;
+		}
 		if (!this.permissionRequested) {
 			const stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
 			stream.getTracks().forEach((track) => {
@@ -791,6 +906,7 @@ export default class AudioController {
 
 	async getDevices(output = true): Promise<IDeviceInfo[]> {
 		await this.requestPermissions();
+		if (this.usesNativeVoice) return (await NativeVoice.getDevices()).devices;
 		let deviceId = 0;
 		return (await navigator.mediaDevices.enumerateDevices())
 			.filter((o) => (o.kind === 'audiooutput' && output) || o.kind === 'audioinput')
@@ -805,6 +921,36 @@ export default class AudioController {
 				};
 			});
 	}
+}
+
+export function microphoneConstraints(
+	deviceId: string | undefined,
+	settings: Pick<ISettings, 'autoGainControl' | 'echoCancellation' | 'noiseSuppression'>
+): MediaTrackConstraints {
+	return {
+		deviceId: deviceId && deviceId.toLowerCase() !== 'default' ? { exact: deviceId } : undefined,
+		channelCount: 2,
+		autoGainControl: settings.autoGainControl,
+		echoCancellation: settings.echoCancellation,
+		noiseSuppression: settings.noiseSuppression,
+	};
+}
+
+const MICROPHONE_RELEASE_SECONDS = 0.02;
+
+export function openMicrophoneGate(node: GainNode, level: number): void {
+	const now = node.context.currentTime;
+	node.gain.cancelScheduledValues(now);
+	node.gain.setValueAtTime(level, now);
+}
+
+export function closeMicrophoneGate(node: GainNode): void {
+	const current = node.gain.value;
+	if (current === 0) return;
+	const now = node.context.currentTime;
+	node.gain.cancelScheduledValues(now);
+	node.gain.setValueAtTime(current, now);
+	node.gain.linearRampToValueAtTime(0, now + MICROPHONE_RELEASE_SECONDS);
 }
 
 export function rebuildEffectChain(

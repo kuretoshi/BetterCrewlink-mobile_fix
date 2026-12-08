@@ -1,6 +1,6 @@
 {
   "name": "better-crewlink-mobile",
-  "version": "3.69.0",
+  "version": "3.70.0",
   "author": "OhMyGuus",
   "homepage": "https://bettercrewlink.app",
   "scripts": {
@@ -34,7 +34,6 @@
     "@angular/platform-browser-dynamic": "~22.1.1",
     "@angular/service-worker": "~22.1.1",
     "@awesome-cordova-plugins/android-permissions": "^6.16.0",
-    "@awesome-cordova-plugins/background-mode": "^6.16.0",
     "@awesome-cordova-plugins/core": "^6.16.0",
     "@capacitor/android": "^8.5.0",
     "@capacitor/core": "^8.5.0",
@@ -44,7 +43,6 @@
     "bcl-mobile-overlay": "file:plugins/bcl-mobile-overlay",
     "buffer": "^6.0.3",
     "cordova-plugin-android-permissions": "^1.1.5",
-    "cordova-plugin-background-mode": "github:OhMyGuus/cordova-plugin-background-mode",
     "cordova-plugin-device": "^2.0.3",
     "events": "^3.3.0",
     "jetifier": "^1.6.6",

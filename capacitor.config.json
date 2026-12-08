@@ -24,6 +24,6 @@
     "backgroundColor": "#1d1a23",
     "contentInset": "never",
     "preferredContentMode": "mobile",
-    "includePlugins": []
+    "includePlugins": ["bcl-mobile-overlay"]
   }
 }

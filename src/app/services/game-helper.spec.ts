@@ -55,7 +55,7 @@ describe('selectMicrophone', () => {
 	});
 
 	it('falls back to the first available microphone when the stored one is gone', () => {
-		expect(selectMicrophone([first, second], { ...second, id: 3 })).toBe(first);
+		expect(selectMicrophone([first, second], { ...second, id: 3, deviceId: 'missing' })).toBe(first);
 	});
 
 	it('uses the default device when no microphones are available', () => {

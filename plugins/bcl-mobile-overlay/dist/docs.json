@@ -6,6 +6,16 @@
     "tags": [],
     "methods": [
       {
+        "name": "startBackground",
+        "signature": "() => Promise<void>",
+        "parameters": [],
+        "returns": "Promise<void>",
+        "tags": [],
+        "docs": "",
+        "complexTypes": [],
+        "slug": "startbackground"
+      },
+      {
         "name": "disconnect",
         "signature": "() => Promise<{ value: string; }>",
         "parameters": [],

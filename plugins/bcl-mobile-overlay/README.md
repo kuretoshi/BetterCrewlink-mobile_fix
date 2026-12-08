@@ -13,6 +13,7 @@ npx cap sync
 
 <docgen-index>
 
+* [`startBackground()`](#startbackground)
 * [`disconnect()`](#disconnect)
 * [`showTalking(...)`](#showtalking)
 * [`showNotification(...)`](#shownotification)
@@ -21,6 +22,15 @@ npx cap sync
 
 <docgen-api>
 <!--Update the source file JSDoc comments and rerun docgen to update the docs below-->
+
+### startBackground()
+
+```typescript
+startBackground() => Promise<void>
+```
+
+--------------------
+
 
 ### disconnect()
 

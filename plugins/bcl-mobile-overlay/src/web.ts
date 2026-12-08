@@ -3,6 +3,7 @@ import { WebPlugin } from '@capacitor/core';
 import type { BetterCrewlinkNativeServicePlugin } from './definitions';
 
 export class BetterCrewlinkNativeServiceWeb extends WebPlugin implements BetterCrewlinkNativeServicePlugin {
+  async startBackground(): Promise<void> {}
   disconnect(): Promise<{ value: string; }> {
     return Promise.resolve({ value: 'Disconnected' });
   }
