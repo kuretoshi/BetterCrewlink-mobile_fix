@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-releases
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.source_ref && format('ios-check-{0}', github.ref) || 'ios-releases' }}
   cancel-in-progress: false
 
 jobs:
