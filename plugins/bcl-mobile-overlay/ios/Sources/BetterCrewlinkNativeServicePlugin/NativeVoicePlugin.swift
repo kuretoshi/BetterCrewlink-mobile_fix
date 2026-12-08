@@ -9,6 +9,7 @@ import WebRTC
 /// All engine state is confined to the main queue; WebRTC delegates hop back to it.
 @objc(NativeVoicePlugin)
 public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
+    private static let initializeSSL: Void = { _ = RTCInitializeSSL() }()
     public let identifier = "NativeVoicePlugin"
     public let jsName = "NativeVoice"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -73,6 +74,7 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                 self.audioSessionActive = true
                 try self.chooseInput(call.getString("deviceId") ?? "default")
 
+                _ = Self.initializeSSL
                 let factory = RTCPeerConnectionFactory()
                 self.factory = factory
                 let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: [
