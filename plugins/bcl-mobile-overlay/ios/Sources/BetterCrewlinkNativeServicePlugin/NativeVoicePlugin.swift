@@ -67,12 +67,7 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                 configuration.mode = AVAudioSession.Mode.voiceChat.rawValue
                 configuration.categoryOptions = [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]
                 RTCAudioSessionConfiguration.setWebRTC(configuration)
-                let audio = RTCAudioSession.sharedInstance()
-                audio.lockForConfiguration()
-                defer { audio.unlockForConfiguration() }
-                try audio.setConfiguration(configuration, active: true)
-                self.audioSessionActive = true
-                try self.chooseInput(call.getString("deviceId") ?? "default")
+                try self.configureAudio(configuration, deviceId: call.getString("deviceId") ?? "default")
 
                 _ = Self.initializeSSL
                 let factory = RTCPeerConnectionFactory()
@@ -99,6 +94,16 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("iOS音声の開始に失敗しました: \(error.localizedDescription)")
             }
         }
+    }
+
+    private func configureAudio(_ configuration: RTCAudioSessionConfiguration, deviceId: String) throws {
+        let audio = RTCAudioSession.sharedInstance()
+        audio.lockForConfiguration()
+        defer { audio.unlockForConfiguration() }
+        try audio.setConfiguration(configuration, active: true)
+        audioSessionActive = true
+        try chooseInput(deviceId)
+        // Release the configuration lock before WebRTC initializes its worker/audio threads.
     }
 
     private func chooseInput(_ deviceId: String) throws {
