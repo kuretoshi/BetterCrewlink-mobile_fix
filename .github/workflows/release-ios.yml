@@ -35,7 +35,7 @@ jobs:
     if: github.repository == 'kuretoshi/BetterCrewlink-mobile_fix' && (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease)
     # Use the stable macOS image for unsigned releases. The optional Duo preview
     # still needs Xcode 27's simulator runtime.
-    runs-on: ${{ inputs.duo_preview && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ inputs.duo_preview && 'xcode-27' || 'macos-26-intel' }}
     timeout-minutes: 40
     env:
       DEVELOPER_DIR: ${{ inputs.duo_preview && '/Applications/Xcode_27.1.app/Contents/Developer' || '/Applications/Xcode_26.5.app/Contents/Developer' }}

@@ -1,0 +1,63 @@
+name: Check iOS voice build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Version to validate and package without publishing
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'plugins/bcl-mobile-overlay/**'
+      - 'src/app/lib/nativeVoice*'
+      - '.github/workflows/check-ios-voice.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-ios-voice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies and build local plugin
+        run: |
+          npm install --global npm@12.2.0
+          npm ci
+          npm ci --prefix plugins/bcl-mobile-overlay
+          npm --prefix plugins/bcl-mobile-overlay run build
+      - name: Stamp native release version
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          tag="${RELEASE_TAG:-v$(node -p 'require("./package.json").version')}"
+          python3 scripts/ios-ci.py prepare "$tag"
+      - run: npm run ios:sync
+      - name: Compile unsigned native iPhone voice implementation
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath work/ios-ci CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA and matching source
+        run: python3 scripts/ios-ci.py package work/ios-ci/Build/Products/Debug-iphoneos/App.app work/ios-release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-release-${{ github.run_id }}
+          path: work/ios-release/
+          if-no-files-found: error
+          retention-days: 14
