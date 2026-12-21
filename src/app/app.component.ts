@@ -64,7 +64,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
 		if (!this.isWeb || this.reloading) return;
 		const alert = await this.alerts.create({
 			header: 'アプリ再読み込み',
-			message: '通話を切断し、最新の画面を読み直します。保存済みの設定は保持されます。送信前の問い合わせ内容は失われます。',
+			message: '通話を切断し、アプリのキャッシュを更新して最初の画面から読み直します。保存済みの設定は保持されます。送信前の問い合わせ内容は失われます。',
 			buttons: [{ text: 'キャンセル', role: 'cancel' }, { text: '再読み込み', handler: () => { void this.reloadApp(); } }],
 		});
 		await alert.present();
