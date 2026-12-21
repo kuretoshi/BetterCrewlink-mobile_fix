@@ -16,6 +16,15 @@
       "tintColor": "8C38FF",
       "versions": [
         {
+          "version": "3.75.0",
+          "date": "2026-12-22",
+          "downloadURL": "https://github.com/kuretoshi/BetterCrewlink-mobile_fix/releases/download/v3.75/TanukiBCL-Mobile-iOS-3.75.ipa",
+          "size": 11721336,
+          "minOSVersion": "15.0",
+          "localizedDescription": "v3.75の修正を反映。iOS版は試験版で、ゲーム中の通話継続は未検証です。\nhttps://github.com/kuretoshi/BetterCrewlink-mobile_fix/releases/tag/v3.75",
+          "buildVersion": "118001"
+        },
+        {
           "version": "3.74.0",
           "date": "2026-12-21",
           "downloadURL": "https://github.com/kuretoshi/BetterCrewlink-mobile_fix/releases/download/v3.74/TanukiBCL-Mobile-iOS-3.74.ipa",
