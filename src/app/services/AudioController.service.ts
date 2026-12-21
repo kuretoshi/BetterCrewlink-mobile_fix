@@ -7,7 +7,7 @@ import { bitCharacterStage } from '../common/BitCharacterState';
 import { syncBitVoice } from '../voice/bitVoiceEffect';
 import { createParrotRecording } from '../voice/parrotRecording';
 import { createInterviewerRecording } from '../voice/interviewerRecording';
-import { createDyingVoiceRecording, inDyingVoiceRange } from '../voice/dyingVoiceRecording';
+import { createDyingVoiceRecording, dyingVoiceDistanceGain } from '../voice/dyingVoiceRecording';
 import { EventEmitter as EventEmitterO } from 'events';
 import { AmongUsState, GameState, Player } from '../common/AmongUsState';
 import { ILobbySettings, ISettings } from '../common/ISettings';
@@ -621,6 +621,7 @@ export default class AudioController {
 				() => !this.audioMuted && !other.disconnected && !this.interviewMuted.has(peerId)
 			);
 			const message = state.nosDyingVoices?.find((entry) => entry.playerId === other.id);
+			const messageGain = dyingVoiceDistanceGain(message, me, state.gameState === GameState.TASKS);
 			peer.dyingVoiceRecording?.update(
 				message,
 				state.mod === 'NoS' &&
@@ -628,8 +629,9 @@ export default class AudioController {
 					other.isDead &&
 					!other.disconnected &&
 					Number.isFinite(state.nosVoiceFrameTime),
-				inDyingVoiceRange(message, me, state.gameState === GameState.TASKS) && !this.audioMuted,
-				state.nosVoiceFrameTime
+				messageGain > 0 && !this.audioMuted,
+				state.nosVoiceFrameTime,
+				messageGain
 			);
 		}
 

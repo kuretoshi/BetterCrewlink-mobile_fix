@@ -1,5 +1,5 @@
 export const environment = {
 	production: true,
-	appVersion: '3.73',
-	desktopCompatVersion: '3.2.73',
+	appVersion: '3.74',
+	desktopCompatVersion: '3.2.74',
 };
