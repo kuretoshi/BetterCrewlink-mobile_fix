@@ -10,7 +10,7 @@ describe('Web peer timeout recovery after delayed browser events', () => {
 		controller = new ConnectionController({} as SettingsService);
 		controller.connectionState = ConnectionState.connecting;
 		controller.gamecode = 'TEST';
-		controller.audioController.stream = { getTracks: () => [] } as unknown as MediaStream;
+		controller.audioController.stream = new MediaStream();
 		controller.socketIOClient = { connected: true, id: 'me', emit: jasmine.createSpy('emit') };
 		peer = controller.createPeerConnection('remote', false, { playerId: 1, clientId: 1 });
 	});

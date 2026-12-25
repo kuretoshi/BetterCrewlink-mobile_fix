@@ -21,7 +21,8 @@ export interface NativeVoicePlugin {
 	start(options: { sessionId: string; deviceId: string; autoGainControl: boolean; echoCancellation: boolean; noiseSuppression: boolean }): Promise<void>;
 	stop(options: { sessionId: string }): Promise<void>;
 	selectInput(options: { sessionId: string; deviceId: string }): Promise<void>;
-	createPeer(options: { sessionId: string; peerId: string; initiator: boolean; config: RTCConfiguration }): Promise<void>;
+	createPeer(options: { sessionId: string; peerId: string; initiator: boolean; config: RTCConfiguration; outboundAudioEnabled: boolean }): Promise<void>;
+	setPeerOutboundAudio(options: { sessionId: string; peerId: string; enabled: boolean }): Promise<void>;
 	signal(options: { sessionId: string; peerId: string; signal: SignalData }): Promise<void>;
 	send(options: { sessionId: string; peerId: string; data: string }): Promise<void>;
 	closePeer(options: { sessionId: string; peerId: string }): Promise<void>;
@@ -69,8 +70,8 @@ export class NativeVoiceSession {
 		this.running = true;
 	}
 
-	createPeer(initiator: boolean, config: RTCConfiguration): NativeVoicePeer {
-		const peer = new NativeVoicePeer(this.sessionId, initiator, config, this.plugin, () => this.peers.delete(peer.id));
+	createPeer(initiator: boolean, config: RTCConfiguration, outboundAudioEnabled = true): NativeVoicePeer {
+		const peer = new NativeVoicePeer(this.sessionId, initiator, config, this.plugin, () => this.peers.delete(peer.id), outboundAudioEnabled);
 		this.peers.set(peer.id, peer);
 		return peer;
 	}
@@ -123,11 +124,12 @@ export class NativeVoicePeer implements VoicePeer {
 	private queue: Promise<void>;
 	constructor(
 		private sessionId: string, readonly initiator: boolean, config: RTCConfiguration,
-		private plugin: NativeVoicePlugin, private onDestroy: () => void
+		private plugin: NativeVoicePlugin, private onDestroy: () => void, private outboundAudioEnabled = true
 	) {
 		// Defer creation so callers can register listeners and this session can index the peer first.
 		this.queue = Promise.resolve().then(async () => {
-			if (!this.destroyed) await plugin.createPeer({ sessionId, peerId: this.id, initiator, config });
+			if (!this.destroyed)
+				await plugin.createPeer({ sessionId, peerId: this.id, initiator, config, outboundAudioEnabled: this.outboundAudioEnabled });
 		}).catch((error: unknown) => this.fail(error));
 	}
 	get writable(): boolean { return this.connected && !this.destroyed; }
@@ -162,6 +164,12 @@ export class NativeVoicePeer implements VoicePeer {
 		if (this.writable) void this.plugin.send({ sessionId: this.sessionId, peerId: this.id, data }).catch((error: unknown) => this.fail(error));
 	}
 	replaceAudioTrack(): void { /* Native input routing keeps the sender track. */ }
+	setOutboundAudioEnabled(enabled: boolean): void {
+		if (this.destroyed || this.outboundAudioEnabled === enabled) return;
+		this.outboundAudioEnabled = enabled;
+		void this.plugin.setPeerOutboundAudio({ sessionId: this.sessionId, peerId: this.id, enabled })
+			.catch((error: unknown) => this.fail(error));
+	}
 	destroy(): void {
 		if (this.destroyed) return;
 		this.destroyed = true;

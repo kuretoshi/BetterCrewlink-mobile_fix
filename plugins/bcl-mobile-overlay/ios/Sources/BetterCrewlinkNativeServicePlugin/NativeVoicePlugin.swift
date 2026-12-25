@@ -14,11 +14,11 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "NativeVoice"
     public let pluginMethods: [CAPPluginMethod] = [
         "requestPermission", "getDevices", "start", "stop", "selectInput",
-        "createPeer", "signal", "send", "closePeer", "updateAudio"
+        "createPeer", "signal", "send", "closePeer", "updateAudio", "setPeerOutboundAudio"
     ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
     private var factory: RTCPeerConnectionFactory?
-    private var localTrack: RTCAudioTrack?
+    private var localSource: RTCAudioSource?
     private var peers: [String: NativeVoicePeer] = [:]
     private var sessionId: String?
     private var timer: Timer?
@@ -77,8 +77,7 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                     "googNoiseSuppression": String(call.getBool("noiseSuppression") ?? true),
                     "googAutoGainControl": String(call.getBool("autoGainControl") ?? false)
                 ])
-                self.localTrack = factory.audioTrack(with: factory.audioSource(with: constraints), trackId: "voice-\(id)")
-                self.localTrack?.isEnabled = false
+                self.localSource = factory.audioSource(with: constraints)
                 self.sessionId = id
                 if #available(iOS 17.0, *) {
                     self.oldSchedulingPolicy = self.bridge?.webView?.configuration.preferences.inactiveSchedulingPolicy.rawValue
@@ -141,7 +140,7 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func createPeer(_ call: CAPPluginCall) {
         main {
-            guard self.valid(call), let factory = self.factory, let track = self.localTrack,
+            guard self.valid(call), let factory = self.factory, let source = self.localSource,
                   let id = call.getString("peerId") else { return }
             self.peers.removeValue(forKey: id)?.close()
             let config = RTCConfiguration()
@@ -159,8 +158,13 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             peer.connection = connection
+            let track = factory.audioTrack(with: source, trackId: "voice-\(id)")
+            track.isEnabled = false
+            peer.localTrack = track
+            peer.outboundAudioEnabled = call.getBool("outboundAudioEnabled") == true
             connection.add(track, streamIds: ["voice-\(self.sessionId!)"])
             self.peers[id] = peer
+            self.applyAudio()
             if call.getBool("initiator") == true {
                 let dataConfig = RTCDataChannelConfiguration()
                 peer.setChannel(connection.dataChannel(forLabel: "data", configuration: dataConfig))
@@ -222,10 +226,23 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    @objc func setPeerOutboundAudio(_ call: CAPPluginCall) {
+        main {
+            guard self.valid(call), let id = call.getString("peerId") else { return }
+            if let peer = self.peers[id] {
+                peer.outboundAudioEnabled = call.getBool("enabled") == true
+                self.applyAudio()
+            }
+            call.resolve()
+        }
+    }
+
     private func applyAudio() {
         let fresh = ProcessInfo.processInfo.systemUptime < expiresAt && !interrupted
-        localTrack?.isEnabled = fresh && inputEnabled
-        for peer in peers.values { peer.remoteTrack?.source.volume = fresh ? peer.gain : 0 }
+        for peer in peers.values {
+            peer.localTrack?.isEnabled = fresh && inputEnabled && peer.outboundAudioEnabled
+            peer.remoteTrack?.source.volume = fresh ? peer.gain : 0
+        }
     }
 
     private func tick() {
@@ -239,7 +256,8 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
                 guard let self = self, self.sessionId == requestedSession else { return }
                 self.statsPending = false
                 let level = report.statistics.values.first(where: { $0.type == "media-source" && $0.values["kind"] as? String == "audio" })?.values["audioLevel"] as? NSNumber
-                self.event(["type": "level", "level": level?.doubleValue ?? 0, "active": self.localTrack?.isEnabled == true && !self.interrupted])
+                self.event(["type": "level", "level": level?.doubleValue ?? 0,
+                            "active": self.peers.values.contains { $0.localTrack?.isEnabled == true }])
             }
         }
     }
@@ -271,8 +289,7 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
         interruptionObserver = nil
         for peer in peers.values { peer.close() }
         peers.removeAll()
-        localTrack?.isEnabled = false
-        localTrack = nil
+        localSource = nil
         factory = nil
         sessionId = nil
         statsPending = false
@@ -295,7 +312,6 @@ public class NativeVoicePlugin: CAPPlugin, CAPBridgedPlugin {
         timer?.invalidate()
         if let observer = interruptionObserver { NotificationCenter.default.removeObserver(observer) }
         for peer in peers.values { peer.close() }
-        localTrack?.isEnabled = false
         if audioSessionActive {
             let audio = RTCAudioSession.sharedInstance()
             audio.lockForConfiguration()
@@ -310,6 +326,8 @@ private class NativeVoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataChann
     var connection: RTCPeerConnection?
     var channel: RTCDataChannel?
     var remoteTrack: RTCAudioTrack?
+    var localTrack: RTCAudioTrack?
+    var outboundAudioEnabled = false
     var gain: Double = 0
     private var closed = false
     private var descriptionSent = false
@@ -404,6 +422,8 @@ private class NativeVoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataChann
             callback(NSError(domain: "NativeVoice", code: 5, userInfo: [NSLocalizedDescriptionKey: "音声接続が終了しました。"] ))
         }
         remoteTrack?.source.volume = 0
+        localTrack?.isEnabled = false
+        localTrack = nil
         channel?.delegate = nil
         connection?.delegate = nil
         channel?.close()

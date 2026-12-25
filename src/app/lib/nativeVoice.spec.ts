@@ -13,6 +13,7 @@ function fakePlugin() {
 		start: jasmine.createSpy('start').and.returnValue(Promise.resolve()),
 		stop: jasmine.createSpy('stop').and.returnValue(Promise.resolve()),
 		createPeer: jasmine.createSpy('createPeer').and.returnValue(Promise.resolve()),
+		setPeerOutboundAudio: jasmine.createSpy('setPeerOutboundAudio').and.returnValue(Promise.resolve()),
 		closePeer: jasmine.createSpy('closePeer').and.returnValue(Promise.resolve()),
 		signal: jasmine.createSpy('signal').and.returnValue(Promise.resolve()),
 		send: jasmine.createSpy('send').and.returnValue(Promise.resolve()),
@@ -78,6 +79,15 @@ describe('native iOS voice lifecycle', () => {
 		session.stop();
 		fake.receive({ peerId: peer.id, type: 'data', data: 'late' });
 		expect(onData).toHaveBeenCalledTimes(1);
+	});
+
+	it('starts a restricted native peer muted and sends only that peer a gate change', async () => {
+		const { plugin, api } = fakePlugin();
+		const peer = new NativeVoicePeer('call', true, {}, api, () => undefined, false);
+		await Promise.resolve();
+		expect(plugin.createPeer.calls.mostRecent().args[0].outboundAudioEnabled).toBeFalse();
+		peer.setOutboundAudioEnabled(true);
+		expect(plugin.setPeerOutboundAudio).toHaveBeenCalledWith({ sessionId: 'call', peerId: peer.id, enabled: true });
 	});
 
 	it('coalesces a frame and preserves mute updates while a bridge call is pending', async () => {

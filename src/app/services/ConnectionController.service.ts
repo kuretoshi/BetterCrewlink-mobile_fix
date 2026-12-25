@@ -72,6 +72,7 @@ export class ConnectionController implements IConnectionController {
 
 	private readonly voiceRoleSources = new VoiceRoleSources();
 	private clients: SocketClientMap = {};
+	private radioRecipients: ReadonlySet<number> | null = null;
 	private peers = new Map<string, VoicePeer>();
 	private peerConnectionIds = new Map<string, string>();
 	private peerOffers = new Map<string, string>();
@@ -287,6 +288,7 @@ export class ConnectionController implements IConnectionController {
 	/** Replaces the incoming client list, disconnecting any peer/timer no longer present in it. */
 	private setClients(clients: SocketClientMap): void {
 		this.clients = clients;
+		this.updateOutboundAudio();
 		for (const socketId of new Set([...this.peers.keys(), ...this.peerRetryTimers.keys()])) {
 			if (!clients[socketId]) {
 				this.disconnectPeer(socketId);
@@ -352,6 +354,7 @@ export class ConnectionController implements IConnectionController {
 			stream: this.audioController.stream,
 			initiator,
 			config,
+			outboundAudioEnabled: this.canSendAudio(socketId),
 		});
 		this.peers.set(socketId, connection);
 		if (connectionId !== undefined) this.peerConnectionIds.set(socketId, connectionId);
@@ -429,7 +432,23 @@ export class ConnectionController implements IConnectionController {
 	}
 
 	public replaceOutboundTrack(track: MediaStreamTrack): void {
-		for (const peer of this.peers.values()) peer.replaceAudioTrack(track);
+		for (const [id, peer] of this.peers) peer.replaceAudioTrack(track, this.canSendAudio(id));
+	}
+
+	public setRadioRecipients(recipients: ReadonlySet<number> | null): void {
+		this.radioRecipients = recipients;
+		this.updateOutboundAudio();
+	}
+
+	public updateOutboundAudio(): void {
+		for (const [id, peer] of this.peers) peer.setOutboundAudioEnabled(this.canSendAudio(id));
+	}
+
+	private canSendAudio(peerId: string): boolean {
+		if (!this.audioController.outboundAudioEnabled) return false;
+		if (!this.radioRecipients) return true;
+		const client = this.clients[peerId];
+		return !!client && this.radioRecipients.has(client.clientId);
 	}
 
 	private async startAudio() {

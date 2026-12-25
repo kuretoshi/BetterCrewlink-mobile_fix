@@ -24,7 +24,7 @@ import {
 	canReceiveNosRadio,
 	NosRadioData,
 } from '../common/NosSnapshot';
-import { HeldNosRadio, resolveNosRadioKind, isNosRadioEnabled } from '../common/nosRadio';
+import { HeldNosRadio, NOS_IMPOSTOR_RADIO_KIND, resolveNosRadioKind, isNosRadioEnabled } from '../common/nosRadio';
 import { compareAppVersions, mismatchedAppVersions, requiredAppVersion } from '../common/appVersion';
 import { environment } from '../../environments/environment';
 import { voiceHearingDistance } from '../voice/spatialAudio';
@@ -96,6 +96,7 @@ export class VoiceController {
 	private impostorRadioClientId = -1;
 	private impostorRadioClientIds: number[] = [];
 	private impostorRadioPressed = false;
+	private radioLobbyCode = '';
 	private readonly heldNosRadio = new HeldNosRadio();
 	private nosRadioKinds: Record<number, number | undefined> = {};
 	private radioTransmitting = false;
@@ -170,6 +171,8 @@ export class VoiceController {
 		this.impostorRadioClientId = -1;
 		this.impostorRadioClientIds = [];
 		this.impostorRadioPressed = false;
+		this.radioLobbyCode = '';
+		this.connectionController.setRadioRecipients(null);
 		this.heldNosRadio.clear();
 		this.nosRadioKinds = {};
 		this.radioTransmitting = false;
@@ -530,6 +533,7 @@ export class VoiceController {
 		} else if (kind !== 0) return;
 		this.radioStatusVersion = Math.max(Date.now(), this.radioStatusVersion + 1);
 		this.impostorRadioPressed = pressing;
+		this.radioLobbyCode = pressing ? state?.lobbyCode ?? '' : '';
 		this.updateImpostorRadioTransmission(true);
 	}
 
@@ -557,6 +561,7 @@ export class VoiceController {
 	private stopAllRadio(): void {
 		this.heldNosRadio.clear();
 		this.impostorRadioPressed = false;
+		this.radioLobbyCode = '';
 		this.radioStatusVersion = Math.max(Date.now(), this.radioStatusVersion + 1);
 		this.updateImpostorRadioTransmission(true);
 	}
@@ -568,14 +573,18 @@ export class VoiceController {
 		const granted =
 			this.impostorRadioPressed &&
 			(state?.gameState === GameState.TASKS || state?.gameState === GameState.DISCUSSION) &&
+			state.lobbyCode === this.radioLobbyCode &&
 			myPlayer !== undefined &&
 			this.canUseRadio(state, myPlayer) &&
 			!myPlayer.isDead;
 
+		if (this.impostorRadioPressed)
+			connectionController.setRadioRecipients(granted ? this.radioRecipients(state, myPlayer) : new Set());
 		if (granted === this.radioTransmitting && !forceSend) return;
 		const changed = granted !== this.radioTransmitting;
 		this.radioTransmitting = granted;
 		connectionController.audioController.setRadioTransmitting(granted);
+		if (!this.impostorRadioPressed) connectionController.setRadioRecipients(null);
 		if (myPlayer) this.setRadioClientActive(myPlayer.clientId, granted);
 
 		if (changed)
@@ -602,6 +611,20 @@ export class VoiceController {
 		this.lastRadioStatusSentAt = Date.now();
 	}
 
+	private radioRecipients(state: AmongUsState, sender: Player): ReadonlySet<number> {
+		const recipients = new Set<number>();
+		for (const listener of state.players ?? []) {
+			if (listener.clientId === sender.clientId || listener.disconnected || listener.bugged || listener.isDummy)
+				continue;
+			const canHear =
+				state.mod === 'NoS'
+					? this.canNosImpostorRadioReach(state, sender, listener) || this.canNosJackalRadioReach(state, sender, listener)
+					: listener.isDead || this.areRadioTeammates(state, sender, listener);
+			if (canHear) recipients.add(listener.clientId);
+		}
+		return recipients;
+	}
+
 	private cleanupImpostorRadio(state: AmongUsState, myPlayer: Player | undefined): void {
 		if (!state.players || !myPlayer) return;
 		if (!this.impostorRadioClientIds.length && this.impostorRadioClientId >= 0)
@@ -609,6 +632,7 @@ export class VoiceController {
 		if (
 			this.impostorRadioPressed &&
 			(myPlayer.isDead ||
+				state.lobbyCode !== this.radioLobbyCode ||
 				(state.mod !== 'NoS' && this.heldNosRadio.kind !== undefined) ||
 				(state.gameState !== GameState.TASKS && state.gameState !== GameState.DISCUSSION) ||
 				!this.canUseRadio(state, myPlayer))
@@ -898,9 +922,14 @@ export class VoiceController {
 	}
 
 	private canNosImpostorRadioReach(state: AmongUsState, sender: Player, listener: Player): boolean {
+		if (this.senderNosRadioKind(state, sender) !== NOS_IMPOSTOR_RADIO_KIND) return false;
+		const radios = this.getNosRadios(state, sender);
 		return (
-			this.senderNosRadioKind(state, sender) === 0 &&
-			canHearNosImpostorRadio(this.getNosRadios(state, sender), listener.id)
+			canHearNosImpostorRadio(radios, listener.id) ||
+			(this.connectionController.lobbySettings.impostorRadioOnlyMode === true &&
+				listener.isDead &&
+				!sender.isDead &&
+				radios?.some((radio) => radio.kind === NOS_IMPOSTOR_RADIO_KIND) === true)
 		);
 	}
 

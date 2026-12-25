@@ -7,7 +7,7 @@ describe('Tanuki addon audio lifecycle', () => {
 	it('allocates no addon graph when absent, stops on removal and starts again on redetection', async () => {
 		const context = new AudioContext();
 		const state = { mod: 'NoS', gameState: GameState.TASKS, players: [], nosAddonIds: [] } as AmongUsState;
-		const connection = { currentGameState: state } as ConnectionController;
+		const connection = new ConnectionController({} as SettingsService);
 		const settings = new SettingsService({} as never, { is: () => false } as never);
 		const audio = new AudioController(connection, settings);
 		const source = context.createGain();

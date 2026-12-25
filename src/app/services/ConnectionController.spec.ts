@@ -11,7 +11,7 @@ import { environment } from '../../environments/environment';
 
 /** A stream that satisfies PeerConnection's constructor without touching getUserMedia/mic permissions. */
 function fakeStream(): MediaStream {
-	return { getTracks: () => [] } as unknown as MediaStream;
+	return new MediaStream();
 }
 
 function fakeConnection(overrides: Partial<PeerConnection> = {}): PeerConnection {
@@ -20,6 +20,7 @@ function fakeConnection(overrides: Partial<PeerConnection> = {}): PeerConnection
 		connectionState: 'connected',
 		writable: false,
 		destroy: jasmine.createSpy('destroy'),
+		setOutboundAudioEnabled: jasmine.createSpy('setOutboundAudioEnabled'),
 		signal: jasmine.createSpy('signal'),
 		on: jasmine.createSpy('on'),
 		...overrides,
@@ -64,6 +65,32 @@ describe('ConnectionController peer reliability', () => {
 			controller.connectionState = ConnectionState.disconnected;
 			expect((controller as any).canReconnectPeer('peer1')).toBeFalse();
 		});
+	});
+
+	it('restricts an active radio transmission to eligible peers, including after client registration changes', () => {
+		const controller = makeReadyController();
+		const ally = fakeConnection();
+		const crew = fakeConnection();
+		const ghost = fakeConnection();
+		const internals = controller as any;
+		internals.peers = new Map([['peer1', ally], ['crew', crew], ['ghost', ghost]]);
+		spyOnProperty(controller.audioController, 'outboundAudioEnabled').and.returnValue(true);
+
+		controller.setRadioRecipients(new Set([1, 3]));
+		expect(ally.setOutboundAudioEnabled).toHaveBeenCalledWith(true);
+		expect(crew.setOutboundAudioEnabled).toHaveBeenCalledWith(false);
+		expect(ghost.setOutboundAudioEnabled).toHaveBeenCalledWith(false);
+
+		internals.setClients({
+			peer1: { playerId: 1, clientId: 1 },
+			crew: { playerId: 2, clientId: 2 },
+			ghost: { playerId: 3, clientId: 3 },
+		});
+		expect(ghost.setOutboundAudioEnabled).toHaveBeenCalledWith(true);
+		expect(crew.setOutboundAudioEnabled).toHaveBeenCalledWith(false);
+
+		controller.setRadioRecipients(null);
+		expect(crew.setOutboundAudioEnabled).toHaveBeenCalledWith(true);
 	});
 
 	describe('setClients', () => {

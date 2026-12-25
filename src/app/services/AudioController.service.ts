@@ -84,8 +84,13 @@ export default class AudioController {
 	get hasInput(): boolean { return !!this.stream || this.nativeSession?.running === true; }
 	get usesNativeVoice(): boolean { return NativeVoiceSession.supported(); }
 
+	get outboundAudioEnabled(): boolean {
+		return this.nativeSession?.running === true || this.stream?.getAudioTracks()[0]?.enabled === true;
+	}
+
 	createPeerConnection(options: PeerConnectionOptions): VoicePeer {
-		if (this.nativeSession?.running) return this.nativeSession.createPeer(options.initiator, options.config);
+		if (this.nativeSession?.running)
+			return this.nativeSession.createPeer(options.initiator, options.config, options.outboundAudioEnabled);
 		if (this.usesNativeVoice) throw new Error('iOSの音声が開始されていません。再接続してください。');
 		return new PeerConnection(options);
 	}
@@ -285,6 +290,7 @@ export default class AudioController {
 		const track = this.stream?.getAudioTracks()[0];
 		if (!track) return;
 		track.enabled = !this.jammed && (this.radioTransmitting || (!this.microphoneMuted && !this.audioMuted));
+		this.connectionController.updateOutboundAudio();
 	}
 
 	private ensureOutputBus() {
@@ -890,6 +896,7 @@ export default class AudioController {
 			this.inputStream = undefined;
 		}
 		this.stream = undefined;
+		this.connectionController.updateOutboundAudio();
 	}
 
 	async requestPermissions() {
