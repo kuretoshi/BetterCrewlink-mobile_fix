@@ -138,6 +138,23 @@ function run(overrides: Partial<VoiceAudioInput> = {}) {
 	});
 }
 
+describe('NoS hero voice', () => {
+	it('muffles only the configured hero during a transformation without changing gain', () => {
+		for (const kind of ['super', 'evil'] as const) {
+			const hero = { playerId: 2, kind, lowpass: true };
+			const state = makeState({ mod: 'NoS', nosAddonIds: ['tanuki.bcl.roles'], nosHeroTransforms: [hero] });
+			const normal = run({ state: { ...state, nosHeroTransforms: [{ playerId: 2, kind }] } });
+			expect(normal.muffle).toBeFalse();
+			expect(normal.gain).toBe(1);
+			expect(run({ state })).toEqual({ ...normal, muffle: { type: 'lowpass', frequency: 1200, q: Math.SQRT1_2 } });
+			expect(run({ state: { ...state, nosHeroTransforms: [{ ...hero, lowpass: false }] } })).toEqual(normal);
+			expect(run({ state: { ...state, nosHeroTransforms: [{ ...hero, playerId: 3 }] } })).toEqual(normal);
+			expect(run({ state: { ...state, nosHeroTransforms: [] } })).toEqual(normal);
+			expect(run({ state: { ...state, gameState: GameState.DISCUSSION } }).muffle).toBeFalse();
+		}
+	});
+});
+
 describe('NoS UchuAddon Gluttony swallow voice', () => {
 	const state = makeState({ mod: 'NoS', nosAddonIds: ['UchuAddon'] });
 	const swallowed = makePlayer({ id: 2, clientId: 2, x: 1,
