@@ -150,7 +150,7 @@ Android では APK ファイルを端末にインストールします。環境�
 
 インストールせずにブラウザから利用する場合は、以下の URL にアクセスしてください。
 
-https://bettercrewlink.kuretoshi.work
+https://tanukibcl.kuretoshi.work/
 
 Web版ではブラウザのマイク権限を許可してください。Android版と同じく、同じロビー内に `Mobile Host` を有効にした PC版 BetterCrewLink ユーザーが必要です。
 
