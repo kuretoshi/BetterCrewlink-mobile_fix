@@ -745,7 +745,7 @@ export default class AudioController {
 			effect?.id === 'nosBerserker'
 				? Math.max(Math.abs(effect.tuning.pitch), effect.tuning.reverb, effect.tuning.echo)
 				: 0;
-		const wantProcessing = tuning.pitch !== 0 || tuning.echo > 0 || grit > 0;
+		const wantProcessing = tuning.autoPitch || tuning.pitch !== 0 || tuning.echo > 0 || grit > 0;
 		if (wantProcessing && this.context) {
 			if (peer.voiceEffect && (!('kind' in peer.voiceEffect) || peer.voiceEffect.kind !== 'tuned')) {
 				disconnectProcessingEffect(peer.voiceEffect);

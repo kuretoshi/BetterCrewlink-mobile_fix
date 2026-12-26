@@ -82,7 +82,7 @@ export class VoiceEffectsComponent extends AudioSettingsComponent implements DoC
 		return getVoiceEffectTuning(this.getSettings(), key);
 	}
 
-	onTuningChange(key: VoiceEffectPreviewKind, axis: keyof VoiceEffectTuning, value: number) {
+	onTuningChange(key: VoiceEffectPreviewKind, axis: keyof VoiceEffectTuning, value: number | boolean) {
 		this.getSettings().voiceEffectTunings = { ...this.getSettings().voiceEffectTunings,
 			[key]: { ...this.tuning(key), [axis]: value } };
 		this.onVoiceEffectChange();

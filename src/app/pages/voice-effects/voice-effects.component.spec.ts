@@ -38,6 +38,22 @@ describe('Compact voice tuning controls', () => {
 		expect(settings.get().nosRainbowStarEchoStrength).toBe(100);
 		expect(Number(ranges[0].value)).toBe(-50);
 	});
+	it('keeps the manual pitch when matching disguise voices with independent settings for each role', () => {
+		const component = fixture.componentInstance;
+		component.onTuningChange('disguise', 'pitch', -30);
+		component.onTuningChange('disguise', 'autoPitch', true);
+		component.onTuningChange('disguise', 'timbre', 0);
+		expect(component.tuning('disguise').autoPitch).toBeTrue();
+		expect(component.tuning('disguise').timbre).toBe(0);
+		expect(component.tuning('nosCitrus').autoPitch).toBeFalsy();
+		component.onTuningChange('nosCitrus', 'autoPitch', true);
+		component.onTuningChange('nosCitrus', 'timbre', 85);
+		component.onTuningChange('nosCitrus', 'echo', 35);
+		expect(component.tuning('nosCitrus')).toEqual(jasmine.objectContaining({ autoPitch: true, timbre: 85, echo: 35 }));
+		expect(component.tuning('disguise').timbre).toBe(0);
+		component.onTuningChange('disguise', 'autoPitch', false);
+		expect(component.tuning('disguise').pitch).toBe(-30);
+	});
 	it('returns to ordinary disguise when the selected addon is no longer detected', () => {
 		const component = fixture.componentInstance;
 		component.selectedVoiceEffect = 'nosRainbowStar';
