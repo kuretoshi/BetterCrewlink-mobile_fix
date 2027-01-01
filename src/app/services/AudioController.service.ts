@@ -714,7 +714,7 @@ export default class AudioController {
 		const tunings: VoiceEffectTuning[] = effect ? [effect.tuning] : [];
 		if (result.gain > 0 && shouldApplyRainbowStarEcho(state, other, activeLobbySettings, settings))
 			tunings.push(getVoiceEffectTuning(settings, 'nosRainbowStar'));
-		const falling = result.reverbStrength !== undefined;
+		const falling = state.mod === 'SUPER_NEW_ROLES' && result.reverbStrength !== undefined;
 		if (result.gain > 0 && falling && activeLobbySettings.snrPushReverb !== false)
 			tunings.push(getVoiceEffectTuning(settings, 'snrPush'));
 		const tuning = combineVoiceEffectTunings(tunings);
